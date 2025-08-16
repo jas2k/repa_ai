@@ -1,0 +1,2769 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Репа - ИИ Чат</title>
+
+    <!-- Звуки -->
+    <script>
+        // Создание аудио контекста для звука печатания
+        let audioContext;
+        let typingSound = null;
+        let typingSoundEnabled = true;
+
+        function initAudio() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function createTypingSound() {
+            if (!audioContext) return null;
+
+            // Создаем более четкий, но мягкий звук печатания
+            const oscillator1 = audioContext.createOscillator();
+            const oscillator2 = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            const filter = audioContext.createBiquadFilter();
+
+            // Настраиваем фильтр для четкого, но мягкого звука
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1000, audioContext.currentTime); // Среднее значение между 800 и 1200
+            filter.Q.setValueAtTime(0.4, audioContext.currentTime); // Среднее значение
+
+            // Подключаем узлы
+            oscillator1.connect(gainNode);
+            oscillator2.connect(gainNode);
+            gainNode.connect(filter);
+            filter.connect(audioContext.destination);
+
+            // Основной тон (треугольная волна - мягче square, четче sine)
+            oscillator1.type = 'triangle';
+            oscillator1.frequency.setValueAtTime(120 + Math.random() * 60, audioContext.currentTime);
+            oscillator1.frequency.exponentialRampToValueAtTime(40, audioContext.currentTime + 0.05);
+
+            // Дополнительный тон (добавляет четкость)
+            oscillator2.type = 'triangle';
+            oscillator2.frequency.setValueAtTime(600 + Math.random() * 300, audioContext.currentTime);
+            oscillator2.frequency.exponentialRampToValueAtTime(150, audioContext.currentTime + 0.02);
+
+            // Настраиваем громкость (умеренно тихо)
+            gainNode.gain.setValueAtTime(0, audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.015 * volumeLevel, audioContext.currentTime + 0.005);
+            gainNode.gain.exponentialRampToValueAtTime(0.003 * volumeLevel, audioContext.currentTime + 0.08);
+
+            // Запускаем звуки
+            oscillator1.start(audioContext.currentTime);
+            oscillator1.stop(audioContext.currentTime + 0.08);
+
+            oscillator2.start(audioContext.currentTime);
+            oscillator2.stop(audioContext.currentTime + 0.03);
+
+            return oscillator1;
+        }
+
+        function playTypingSound() {
+            if (typingSoundEnabled && audioContext) {
+                createTypingSound();
+            }
+        }
+    </script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        /* Светлая тема */
+        body.light {
+            background-color: #f9f9f8;
+            /* Бежевый фон как у Claude */
+            color: #2d2d2d;
+        }
+
+        /* Темная тема */
+        body.dark {
+            background-color: #212121;
+            /* Цвет как у Claude */
+            color: #e0e0e0;
+        }
+
+        /* Основной контейнер */
+        .main-container {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* Боковая панель */
+        .sidebar {
+            width: 280px;
+            background-color: inherit;
+            border-right: 1px solid;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 100vh;
+            z-index: 999;
+            transform: translateX(-100%);
+            transition: transform 0.3s ease;
+        }
+
+        .light .sidebar {
+            border-color: #e5e5e5;
+            background-color: #f0f0f0;
+            /* Темнее чем было */
+        }
+
+        .dark .sidebar {
+            border-color: #333333;
+            background-color: #1f1f1f;
+        }
+
+        .light .message-content.user {
+            background-color: #e5e7eb;
+            /* Было #f8f9fa, стало темнее */
+            color: #2d2d2d;
+        }
+
+        /* Кнопка нового чата */
+        .new-chat-btn {
+            margin: 0;
+            padding: 8px 16px;
+            background: none;
+            border: none;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 14px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.2s;
+            line-height: 1.2;
+            text-align: left;
+            justify-content: flex-start;
+        }
+
+        .light .new-chat-btn {
+            color: #374151;
+        }
+
+        .light .new-chat-btn:hover {
+            background-color: #f3f4f6;
+        }
+
+        .dark .new-chat-btn {
+            color: #e0e0e0;
+        }
+
+        .dark .new-chat-btn:hover {
+            background-color: #2d2d2d;
+        }
+
+        .plus-circle {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background-color: #F4A460;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: bold;
+            flex-shrink: 0;
+        }
+
+        .dark .plus-circle {
+            background-color: #F4A460;
+        }
+
+        .light .plus-circle {
+            background-color: #F4A460;
+        }
+
+        .hide-sidebar-btn {
+            width: 44px;
+            height: 44px;
+            background: none;
+            border: none;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 14px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+
+        .light .hide-sidebar-btn {
+            color: #374151;
+        }
+
+        .light .hide-sidebar-btn:hover {
+            background-color: #f3f4f6;
+        }
+
+        .dark .hide-sidebar-btn {
+            color: #e0e0e0;
+        }
+
+        .dark .hide-sidebar-btn:hover {
+            background-color: #2d2d2d;
+        }
+
+        /* Список чатов */
+        .chats-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0 16px 16px;
+        }
+
+        /* Скроллбар для списка чатов */
+        .chats-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0 16px 16px;
+            scrollbar-width: thin;
+            scrollbar-color: #666666 transparent;
+        }
+
+        .chats-list::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .chats-list::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .chats-list::-webkit-scrollbar-thumb {
+            background-color: #666666;
+            border-radius: 3px;
+        }
+
+        .chats-list::-webkit-scrollbar-thumb:hover {
+            background-color: #888888;
+        }
+
+        .chat-item {
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-bottom: 2px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            transition: background-color 0.2s;
+            border: none;
+            background: none;
+            width: 100%;
+            text-align: left;
+            font-family: inherit;
+            font-size: 14px;
+        }
+
+        .light .chat-item:hover {
+            background-color: #f3f4f6;
+        }
+
+        .dark .chat-item:hover {
+            background-color: #2d2d2d;
+        }
+
+        .chat-item.active {
+            color: inherit;
+        }
+
+        .light .chat-item.active {
+            background-color: #e5e7eb !important;
+            /* Более темный серый для светлой темы */
+        }
+
+        .dark .chat-item.active {
+            background-color: #2d2d2d !important;
+            /* Темно-серый для темной темы */
+        }
+
+        .delete-chat:hover {
+            background-color: #2d2d2d !important;
+        }
+
+        .edit-chat:hover {
+            background-color: #2d2d2d !important;
+        }
+
+        .chat-title {
+            flex: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: #888888;
+        }
+
+        .chat-date {
+            display: none;
+        }
+
+        .delete-chat {
+            opacity: 0;
+            background: none;
+            border: none;
+            color: white;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            font-size: 16px;
+            transition: all 0.2s ease;
+            margin-left: 4px;
+            flex-shrink: 0;
+        }
+
+        /* Цвета кнопок в светлой теме */
+        .light .delete-chat {
+            color: #6b7280;
+            /* Серый цвет как у шестеренки */
+        }
+
+        .light .edit-chat {
+            color: #6b7280;
+            /* Серый цвет как у шестеренки */
+        }
+
+        .light .save-btn {
+            color: #6b7280;
+            /* Серый цвет как у шестеренки */
+        }
+
+        .light .cancel-btn {
+            color: #6b7280;
+            /* Серый цвет как у шестеренки */
+        }
+
+        /* Темная тема остается белой */
+        .dark .delete-chat,
+        .dark .edit-chat,
+        .dark .save-btn,
+        .dark .cancel-btn {
+            color: white;
+        }
+
+        .chat-item:hover .delete-chat {
+            opacity: 1;
+        }
+
+
+        /* Кнопка редактирования чата */
+        .edit-chat {
+            opacity: 0;
+            background: none;
+            border: none;
+            color: white;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            font-size: 14px;
+            transition: all 0.2s ease;
+            margin-left: 4px;
+            flex-shrink: 0;
+        }
+
+
+        /* Показываем кнопки при наведении на чат */
+        .chat-item:hover .delete-chat,
+        .chat-item:hover .edit-chat {
+            opacity: 1;
+        }
+
+        /* Кнопки всегда видны в активном чате */
+        .chat-item.active .delete-chat,
+        .chat-item.active .edit-chat {
+            opacity: 1;
+        }
+
+        /* Подсветка кнопок при наведении */
+        .delete-chat:hover {
+            background-color: rgba(128, 128, 128, 0.3) !important;
+        }
+
+        .edit-chat:hover {
+            background-color: rgba(128, 128, 128, 0.3) !important;
+        }
+
+
+        /* Поле ввода для редактирования */
+        .edit-input {
+            flex: 1;
+            background: none;
+            border: none !important;
+            border-radius: 4px;
+            padding: 4px 8px;
+            font-family: inherit;
+            font-size: 14px;
+            color: #888888;
+            outline: none;
+            box-shadow: none !important;
+            margin: 0;
+            width: 100%;
+        }
+
+        .light .edit-input {
+            background-color: #ffffff;
+        }
+
+        .dark .edit-input {
+            background-color: #2d2d2d;
+        }
+
+        /* Кнопки сохранения и отмены */
+        .edit-actions {
+            display: flex;
+            gap: 4px;
+            margin-left: 8px;
+        }
+
+        .save-btn,
+        .cancel-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            font-size: 12px;
+            transition: background-color 0.2s;
+            color: white;
+        }
+
+        .save-btn:hover {
+            background-color: rgba(40, 167, 69, 0.1);
+        }
+
+        .save-btn:hover {
+            background-color: rgba(40, 167, 69, 0.1);
+        }
+
+        .cancel-btn:hover {
+            background-color: rgba(220, 53, 69, 0.1);
+        }
+
+        .cancel-btn:hover {
+            background-color: rgba(220, 53, 69, 0.1);
+        }
+
+        /* Анимация для режима редактирования */
+        .chat-item.editing {
+            background-color: transparent;
+        }
+
+        /* Скрываем кнопки редактирования и удаления в режиме редактирования */
+        .chat-item.editing .edit-chat,
+        .chat-item.editing .delete-chat {
+            display: none !important;
+        }
+
+
+
+        /* Анимация удаления чата */
+        .chat-item.deleting {
+            animation: slideOut 0.3s ease-out forwards;
+            pointer-events: none;
+        }
+
+        @keyframes slideOut {
+            0% {
+                opacity: 1;
+                transform: translateX(0);
+                max-height: 48px;
+                margin-bottom: 4px;
+                padding: 12px 16px;
+            }
+
+            50% {
+                opacity: 0;
+                transform: translateX(-20px);
+                max-height: 48px;
+                margin-bottom: 4px;
+                padding: 12px 16px;
+            }
+
+            100% {
+                opacity: 0;
+                transform: translateX(-20px);
+                max-height: 0;
+                margin-bottom: 0;
+                padding: 0 16px;
+            }
+        }
+
+        /* Анимация появления нового чата в списке */
+        .chat-item.creating {
+            animation: chatAppear 0.4s ease-out forwards;
+            transform-origin: top;
+        }
+
+        @keyframes chatAppear {
+            0% {
+                opacity: 0;
+                transform: translateY(-20px) scale(0.95);
+                max-height: 0;
+                padding: 0 16px;
+                margin-bottom: 0;
+            }
+
+            50% {
+                opacity: 0.7;
+                transform: translateY(-5px) scale(0.98);
+            }
+
+            100% {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+                max-height: 48px;
+                padding: 8px 16px;
+                margin-bottom: 2px;
+            }
+        }
+
+        /* Анимация пульсации для кнопки "Новый чат" */
+        .new-chat-btn.creating {
+            animation: buttonPulse 0.3s ease-out;
+        }
+
+        @keyframes buttonPulse {
+            0% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(0.95);
+            }
+
+            100% {
+                transform: scale(1);
+            }
+        }
+
+
+        /* Заголовок */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 24px;
+            flex-shrink: 0;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+
+        .settings-btn {
+            background-color: #f0f0f0;
+            /* Фон панели */
+            border: none;
+            /* Убираем рамку */
+            font-size: 24px;
+            /* Было 30px, стало 24px */
+            cursor: pointer;
+            padding: 6px;
+            /* Было 8px, стало 6px */
+            border-radius: 4px;
+            /* Квадратная форма */
+            transition: all 0.2s;
+            width: 32px;
+            /* Фиксированная ширина */
+            height: 32px;
+            /* Фиксированная высота */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .light .settings-btn {
+            background-color: #f0f0f0;
+            color: #6b7280;
+        }
+
+        .light .settings-btn:hover {
+            background-color: #F4A460;
+            /* Цвет как у кнопки отправки */
+            color: white;
+        }
+
+        .dark .settings-btn {
+            background-color: #2d2d2d;
+            color: white;
+        }
+
+        .dark .settings-btn:hover {
+            background-color: #F4A460;
+            /* Цвет как у кнопки отправки */
+        }
+
+        /* Основной контейнер чата */
+        .chat-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            max-width: 768px;
+            margin: 0 auto;
+            width: 100%;
+            padding: 0 24px;
+            height: 100vh;
+            overflow: hidden;
+            position: relative;
+            /* Убираем любой background */
+        }
+
+        .messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 24px 0 24px 0;
+            /* Добавляем нижний padding к сообщениям */
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+            position: relative;
+            overscroll-behavior: contain;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            will-change: scroll-position;
+            transform: translateZ(0);
+            background: transparent;
+        }
+
+        /* Оптимизация для экранов 120Hz+ */
+        @media (min-resolution: 120dpi) and (min-refresh-rate: 120hz) {
+            .messages {
+                scroll-behavior: auto;
+            }
+        }
+
+        /* Оптимизация для экранов 60Hz */
+        @media (max-refresh-rate: 60hz) {
+            .messages {
+                scroll-behavior: smooth;
+            }
+        }
+
+        /* Кастомный скроллбар справа только для области чата */
+        /* Кастомный скроллбар в правом краю экрана */
+        .custom-scrollbar {
+            position: fixed;
+            right: 0;
+            top: 0;
+            width: 8px;
+            height: 100vh;
+            background: transparent;
+            z-index: 500;
+            pointer-events: none;
+        }
+
+        .custom-scrollbar-track {
+            width: 100%;
+            height: 100%;
+            background: transparent;
+        }
+
+        .custom-scrollbar-thumb {
+            width: 6px;
+            background-color: #666666;
+            border-radius: 3px;
+            position: absolute;
+            right: 1px;
+            transition: background-color 0.2s;
+            pointer-events: auto;
+            cursor: pointer;
+        }
+
+        .custom-scrollbar-thumb:hover {
+            background-color: #888888;
+        }
+
+        /* Скрываем кастомный скроллбар когда не нужен */
+        .custom-scrollbar.hidden {
+            display: none;
+        }
+
+        .messages::-webkit-scrollbar {
+            display: none;
+            /* Скрываем стандартный скроллбар для WebKit */
+        }
+
+        .messages::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .messages::-webkit-scrollbar-thumb {
+            background-color: #666666;
+            border-radius: 3px;
+        }
+
+        .messages::-webkit-scrollbar-thumb:hover {
+            background-color: #888888;
+        }
+
+        /* Приветственная надпись */
+        .welcome-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            opacity: 1;
+            transition: opacity 0.8s ease-out;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .welcome-message.fade-out {
+            opacity: 0;
+        }
+
+        .welcome-title {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+        }
+
+        .welcome-subtitle {
+            font-size: 16px;
+            opacity: 0.7;
+        }
+
+        .light .welcome-message {
+            color: #6b7280;
+        }
+
+        .dark .welcome-message {
+            color: #9ca3af;
+        }
+
+        .message {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            opacity: 0;
+            transform: translateY(10px);
+            animation: messageAppear 0.5s ease-out forwards;
+        }
+
+        .message.user {
+            flex-direction: row-reverse;
+        }
+
+        @keyframes messageAppear {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .message-content {
+            max-width: 80%;
+            padding: 6px 16px;
+            border-radius: 16px;
+            line-height: 1.5;
+            word-wrap: break-word;
+        }
+
+        .light .message-content.bot {
+            background-color: transparent;
+            /* Убираем фон */
+        }
+
+        .dark .message-content.bot {
+            background-color: transparent;
+            /* Убираем фон */
+        }
+
+
+
+        .dark .message-content.user {
+            background-color: #2d2d2d;
+            color: #e0e0e0;
+        }
+
+        /* Индикатор печати */
+        .typing-indicator {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 12px 16px;
+            border-radius: 16px;
+            max-width: 80px;
+        }
+
+        .light .typing-indicator {
+            background-color: transparent;
+            /* Убираем фон */
+        }
+
+        .dark .typing-indicator {
+            background-color: transparent;
+            /* Убираем фон */
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            background-color: #999;
+            border-radius: 50%;
+            animation: typing 1.4s infinite ease-in-out;
+        }
+
+        .dot:nth-child(1) {
+            animation-delay: -0.32s;
+        }
+
+        .dot:nth-child(2) {
+            animation-delay: -0.16s;
+        }
+
+        @keyframes typing {
+
+            0%,
+            80%,
+            100% {
+                transform: scale(0.8);
+                opacity: 0.5;
+            }
+
+            40% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        /* Область ввода */
+        .input-area {
+            padding: 0 0 24px 0;
+            /* Убираем верхний отступ полностью */
+            flex-shrink: 0;
+        }
+
+        .input-container {
+            position: relative;
+            width: 100%;
+        }
+
+        .input-field {
+            flex: 1;
+            min-height: 44px;
+            max-height: 300px;
+            padding: 12px 45px 12px 16px;
+            /* Уменьшили отступ справа */
+            border: none;
+            border-radius: 22px;
+            font-size: 16px;
+            font-family: inherit;
+            resize: none;
+            outline: none;
+            transition: border-color 0.2s;
+            overflow-y: hidden;
+            width: 100%;
+        }
+
+        .light .input-field {
+            background-color: #f0f0f0;
+            /* Было transparent, стало светло-серый */
+            border-color: #d1d5db;
+            color: #374151;
+        }
+
+        .dark .input-field {
+            background-color: #2d2d2d;
+            border-color: #404040;
+            color: #e0e0e0;
+        }
+
+        /* Показываем скроллбар только когда текст достигает максимальной высоты */
+        .input-field.scrollable {
+            overflow-y: auto;
+        }
+
+        /* Скроллбар для поля ввода (показывается только при переполнении) */
+        .input-field::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .input-field::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .input-field::-webkit-scrollbar-thumb {
+            border-radius: 3px;
+            background: transparent;
+        }
+
+        /* Показываем скроллбар только когда есть переполнение */
+        .input-field:hover::-webkit-scrollbar-thumb,
+        .input-field:focus::-webkit-scrollbar-thumb {
+            background-color: inherit;
+        }
+
+        /* Скроллбар для светлой темы в поле ввода */
+        .light .input-field:hover::-webkit-scrollbar-thumb,
+        .light .input-field:focus::-webkit-scrollbar-thumb {
+            background-color: #d1d5db;
+        }
+
+        .light .input-field::-webkit-scrollbar-thumb:hover {
+            background-color: #9ca3af;
+        }
+
+        /* Скроллбар для темной темы в поле ввода (как у остальных) */
+        .dark .input-field:hover::-webkit-scrollbar-thumb,
+        .dark .input-field:focus::-webkit-scrollbar-thumb {
+            background-color: #666666;
+        }
+
+        .dark .input-field::-webkit-scrollbar-thumb:hover {
+            background-color: #888888;
+        }
+
+        /* Для Firefox */
+        .light .input-field {
+            scrollbar-width: thin;
+            scrollbar-color: #d1d5db transparent;
+        }
+
+        .dark .input-field {
+            scrollbar-width: thin;
+            scrollbar-color: #666666 transparent;
+        }
+
+        .send-btn {
+            position: absolute;
+            right: 6px;
+            top: 6px;
+            /* Отступ сверху (44px - 32px) / 2 = 6px */
+            width: 32px;
+            height: 32px;
+            border: none;
+            border-radius: 50%;
+            background-color: #F4A460;
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s, transform 0.1s;
+            flex-shrink: 0;
+            z-index: 1;
+        }
+
+        .send-btn:hover {
+            background-color: #CD853F;
+            /* Более темный оттенок при наведении */
+        }
+
+        .send-btn:active {
+            transform: scale(0.95);
+        }
+
+        .send-btn:disabled {
+            background-color: #6c757d;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Модальное окно настроек */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .modal.show {
+            display: block;
+            opacity: 1;
+        }
+
+        .modal-content {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.7);
+            padding: 24px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 400px;
+            transition: transform 0.3s ease;
+            border: none;
+            /* ← ДОБАВЬТЕ ЭТУ СТРОКУ */
+        }
+
+        .modal.show .modal-content {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        /* Модальное окно подтверждения удаления */
+        .confirm-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            z-index: 1001;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .confirm-modal.show {
+            display: block;
+            opacity: 1;
+        }
+
+        .confirm-modal-content {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.7);
+            padding: 24px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 350px;
+            transition: transform 0.3s ease;
+            text-align: center;
+        }
+
+        .confirm-modal.show .confirm-modal-content {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        .light .confirm-modal-content {
+            background-color: #ffffff;
+            border: 1px solid #e5e5e5;
+        }
+
+        .dark .confirm-modal-content {
+            background-color: #212121;
+            /* Было #1d1d1b */
+            border: 1px solid #333333;
+        }
+
+        .confirm-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+
+        .confirm-message {
+            margin-bottom: 24px;
+            opacity: 0.8;
+        }
+
+        .confirm-buttons {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+        }
+
+        .confirm-btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+            min-width: 80px;
+        }
+
+        .confirm-btn.delete {
+            background-color: #F4A460;
+            /* Цвет как у кнопки отправки */
+            color: white;
+        }
+
+        .confirm-btn.delete:hover {
+            background-color: #CD853F;
+            /* Цвет при наведении как у кнопки отправки */
+        }
+
+        .confirm-btn.cancel {
+            background-color: transparent;
+            border: 1px solid;
+        }
+
+        .light .confirm-btn.cancel {
+            border-color: #d1d5db;
+            color: #374151;
+        }
+
+        .light .confirm-btn.cancel:hover {
+            background-color: #f3f4f6;
+        }
+
+        .dark .confirm-btn.cancel {
+            border-color: #404040;
+            color: #e0e0e0;
+        }
+
+        .dark .confirm-btn.cancel:hover {
+            background-color: #2d2d2d;
+        }
+
+        .light .modal-content {
+            background-color: #ffffff;
+        }
+
+        .dark .modal-content {
+            background-color: #212121;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            margin-bottom: 20px;
+            font-size: 18px;
+            font-weight: 600;
+            position: relative;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 20px;
+            /* ← БЫЛО 18px, СТАЛО 20px */
+            cursor: pointer;
+            padding: 5px;
+            /* ← БЫЛО 4px, СТАЛО 5px */
+            color: inherit;
+            border-radius: 4px;
+            transition: all 0.2s;
+            width: 28px;
+            /* ← БЫЛО 24px, СТАЛО 28px */
+            height: 28px;
+            /* ← БЫЛО 24px, СТАЛО 28px */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: absolute;
+            top: -4px;
+            right: -4px;
+        }
+
+        .light .close-btn {
+            background-color: #f0f0f0;
+            color: #6b7280;
+        }
+
+        .light .close-btn:hover {
+            background-color: #F4A460;
+            color: white;
+        }
+
+        .dark .close-btn {
+            background-color: #2d2d2d;
+            color: white;
+        }
+
+        .dark .close-btn:hover {
+            background-color: #F4A460;
+        }
+
+        .setting-group {
+            margin-bottom: 16px;
+        }
+
+        /* Стили для ползунка звука */
+        .sound-setting {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .sound-toggle {
+            position: relative;
+            width: 40px;
+            /* Было 50px, стало 40px */
+            height: 20px;
+            /* Было 24px, стало 20px */
+            background-color: #ccc;
+            border-radius: 10px;
+            /* Было 12px, стало 10px */
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+
+        .sound-toggle.active {
+            background-color: #F4A460;
+        }
+
+        .sound-toggle-slider {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 16px;
+            /* Было 20px, стало 16px */
+            height: 16px;
+            /* Было 20px, стало 16px */
+            background-color: white;
+            border-radius: 50%;
+            transition: transform 0.3s;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .sound-toggle.active .sound-toggle-slider {
+            transform: translateX(20px);
+            /* Было 26px, стало 20px */
+        }
+
+        /* Всплывающий ползунок громкости */
+
+
+        .volume-label {
+            font-size: 11px;
+            margin-bottom: 0;
+            opacity: 0.8;
+            white-space: nowrap;
+        }
+
+        .volume-slider {
+            width: 50px;
+            height: 3px;
+            background: #ddd;
+            border-radius: 2px;
+            outline: none;
+            appearance: none;
+            -webkit-appearance: none;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        .dark .volume-slider {
+            background: #555;
+        }
+
+        .volume-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #F4A460;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .volume-slider::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            background: #F4A460;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+
+        /* ДОБАВЬТЕ ЗДЕСЬ ↓ */
+        .volume-slider-main {
+            width: 60px;
+            height: 4px;
+            background: #ddd;
+            border-radius: 2px;
+            outline: none;
+            appearance: none;
+            -webkit-appearance: none;
+            cursor: pointer;
+            margin-left: 8px;
+        }
+
+        .dark .volume-slider-main {
+            background: #555;
+        }
+
+        .volume-slider-main::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            background: #F4A460;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .volume-slider-main::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            background: #F4A460;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+
+        .volume-slider-main:hover {
+            position: relative;
+        }
+
+        .volume-slider-main:hover::before {
+            content: '';
+            position: absolute;
+            top: -8px;
+            left: -8px;
+            right: -8px;
+            bottom: -8px;
+            background-color: #f0f0f0;
+            border-radius: 6px;
+            z-index: -1;
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .dark .volume-slider-main:hover::before {
+            background-color: #2d2d2d;
+        }
+
+        /* Панелька при наведении на регулятор громкости */
+        .volume-slider-main {
+            position: relative;
+        }
+
+        .volume-slider-main:hover::before {
+            opacity: 1;
+            visibility: visible;
+        }
+
+
+        .setting-label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 500;
+        }
+
+        .theme-options {
+            display: flex;
+            gap: 8px;
+        }
+
+        /* Контейнер для темы с ползунком */
+        .theme-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .theme-toggle {
+            position: relative;
+            width: 40px;
+            /* Было 50px, стало 40px */
+            height: 20px;
+            /* Было 24px, стало 20px */
+            background-color: #ccc;
+            border-radius: 10px;
+            /* Было 12px, стало 10px */
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+
+        .light .theme-toggle {
+            background-color: #e5e7eb;
+            /* Светлый фон */
+        }
+
+        .dark .theme-toggle {
+            background-color: #4b5563;
+            /* Темный фон */
+        }
+
+        .theme-toggle.dark-mode {
+            background-color: #F4A460;
+            /* Тот же цвет что у ползунка звука */
+        }
+
+        .theme-toggle-slider {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 16px;
+            /* Было 20px, стало 16px */
+            height: 16px;
+            /* Было 20px, стало 16px */
+            background-color: white;
+            border-radius: 50%;
+            transition: transform 0.3s;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .theme-toggle.dark-mode .theme-toggle-slider {
+            transform: translateX(20px);
+            /* Было 26px, стало 20px */
+        }
+
+        .theme-btn {
+            padding: 3px 6px;
+            border: none;
+            outline: none;
+            border-radius: 4px;
+            background-color: #f0f0f0;
+            cursor: pointer;
+            font-family: inherit;
+            color: inherit;
+            transition: all 0.2s;
+            font-size: 13px;
+            /* ← БЫЛО 10px, СТАЛО 11px */
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .light .theme-btn {
+            background-color: #f0f0f0;
+            color: #6b7280;
+        }
+
+        .light .theme-btn:hover {
+            background-color: #f0f0f0;
+            /* Остается тот же цвет */
+            color: #6b7280;
+            /* Остается тот же цвет текста */
+        }
+
+        .dark .theme-btn {
+            background-color: #2d2d2d;
+            color: white;
+        }
+
+        .dark .theme-btn:hover {
+            background-color: #2d2d2d;
+            /* Остается тот же цвет */
+        }
+
+        .theme-btn.active {
+            background-color: #F4A460 !important;
+            /* Цвет активной кнопки */
+            color: white !important;
+        }
+
+        .theme-btn.active:hover {
+            background-color: #F4A460 !important;
+            /* Не меняется при наведении */
+            color: white !important;
+        }
+
+        /* Мобильная адаптивность */
+
+
+        /* Открытое состояние сайдбара */
+        .sidebar.open {
+            transform: translateX(0);
+        }
+
+        /* Кнопка toggle */
+        .sidebar-toggle {
+            background-color: #f0f0f0;
+            /* Фон панели */
+            border: none;
+            /* Убираем рамку */
+            font-size: 20px;
+            /* Было 20px, стало 18px */
+            cursor: pointer;
+            padding: 6px;
+            /* Было 8px, стало 6px */
+            border-radius: 4px;
+            /* Квадратная форма */
+            color: inherit;
+            transition: all 0.2s;
+            width: 32px;
+            /* Было 40px, стало 32px */
+            height: 32px;
+            /* Было 40px, стало 32px */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Цвета панели для светлой темы */
+        .light .sidebar-toggle {
+            background-color: #f0f0f0;
+        }
+
+        .light .sidebar-toggle:hover {
+            background-color: #F4A460;
+            /* Цвет как у кнопки отправки */
+        }
+
+        /* Цвета панели для темной темы */
+        .dark .sidebar-toggle {
+            background-color: #2d2d2d;
+        }
+
+        .dark .sidebar-toggle:hover {
+            background-color: #F4A460;
+            /* Цвет как у кнопки отправки */
+        }
+
+        /* Overlay */
+        .overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            z-index: 998;
+        }
+
+        .overlay.show {
+            display: block;
+        }
+
+        /* Адаптивность для мобильных */
+        @media (max-width: 768px) {
+            .chat-container {
+                padding: 0 16px;
+            }
+
+            .header {
+                padding: 12px 16px;
+            }
+
+            .message-content {
+                max-width: 85%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="main-container">
+        <!-- Боковая панель -->
+        <div class="sidebar" id="sidebar">
+            <div style="display: flex; margin: 16px; gap: 8px;">
+                <button class="new-chat-btn" onclick="createNewChat()" style="flex: 1; margin: 0;">
+                    <span class="plus-circle">+</span>Новый чат
+                </button>
+                <button class="hide-sidebar-btn" onclick="closeSidebar()" title="Скрыть панель">
+                    |←
+                </button>
+            </div>
+
+            <div class="chats-list" id="chatsList">
+                <!-- Здесь будут чаты -->
+            </div>
+        </div>
+
+        <!-- Модальное окно подтверждения удаления -->
+        <div class="confirm-modal" id="confirmModal">
+            <div class="confirm-modal-content">
+                <div class="confirm-title">Удалить чат?</div>
+                <div class="confirm-message">Это действие нельзя отменить. Все сообщения в этом чате
+                    будут
+                    удалены
+                    навсегда.
+                </div>
+                <div class="confirm-buttons">
+                    <button class="confirm-btn cancel" onclick="closeConfirmModal()">Отмена</button>
+                    <button class="confirm-btn delete" id="confirmDeleteBtn">Удалить</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Overlay для мобильных -->
+        <div class="overlay" id="overlay" onclick="closeSidebar()"></div>
+
+        <!-- Основной контент -->
+        <div style="flex: 1; display: flex; flex-direction: column;">
+            <div class="header">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <button class="sidebar-toggle" onclick="toggleSidebar()">☰</button>
+                    <div class="logo">Репа 1.0</div>
+                </div>
+                <button class="settings-btn" onclick="openSettings()">⚙</button>
+            </div>
+
+            <div class="chat-container">
+                <div class="messages" id="messages">
+                    <div class="welcome-message" id="welcomeMessage">
+                        <div class="welcome-title">Репа AI</div>
+                        <div class="welcome-subtitle">Что бы вы хотели спросить или обсудить?</div>
+                    </div>
+                </div>
+
+                <div class="input-area">
+                    <div class="input-container">
+                        <textarea class="input-field" id="messageInput" placeholder="Написать сообщение..." rows="1"
+                            onkeydown="handleKeyDown(event)" oninput="autoResize(this)"></textarea>
+                        <button class="send-btn" id="sendBtn" onclick="sendMessage()">
+                            ➤
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Кастомный скроллбар ВНУТРИ chat-container -->
+                <div class="custom-scrollbar" id="customScrollbar">
+                    <div class="custom-scrollbar-track">
+                        <div class="custom-scrollbar-thumb" id="scrollbarThumb"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Модальное окно настроек -->
+            <div class="modal" id="settingsModal">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <span>Настройки</span>
+                        <button class="close-btn" onclick="closeSettings()">&times;</button>
+                    </div>
+
+                    <div class="setting-group">
+                        <div class="theme-controls">
+                            <label class="setting-label" style="margin-bottom: 0;" id="themeLabel">Тема
+                                светлая/темная:</label>
+                            <div class="theme-toggle" id="themeToggle" onclick="toggleTheme()">
+                                <div class="theme-toggle-slider"></div>
+                            </div>
+                            <button class="theme-btn" id="autoBtn">Авто</button>
+                        </div>
+                    </div>
+
+                    <!-- ВОТ ЗДЕСЬ ДОБАВЛЯЕТЕ НОВЫЙ БЛОК: -->
+                    <div class="setting-group">
+                        <div class="sound-setting">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <label class="setting-label" style="margin-bottom: 0;">Звук печатания:</label>
+                                <div class="sound-toggle active" id="soundToggle" onclick="toggleTypingSound()">
+                                    <div class="sound-toggle-slider"></div>
+                                </div>
+                                <input type="range" class="volume-slider-main" id="volumeSlider" min="0" max="100"
+                                    value="50" oninput="changeVolume(this.value)">
+                            </div>
+                        </div>
+                    </div>
+
+                    <script>
+                        // Управление чатами
+                        let chats = [];
+                        let currentChatId = null;
+
+                        // Отслеживание прокрутки пользователем (ДОБАВЬТЕ ЭТИ СТРОКИ)
+                        let userIsScrolling = false;
+                        let scrollTimeout;
+
+                        // Определение частоты обновления экрана
+                        let refreshRate = 60; // По умолчанию 60 Гц
+                        let lastFrameTime = performance.now();
+                        let frameCount = 0;
+
+                        function detectRefreshRate() {
+                            return new Promise((resolve) => {
+                                const startTime = performance.now();
+                                let frames = 0;
+
+                                function countFrames() {
+                                    frames++;
+                                    if (performance.now() - startTime < 1000) {
+                                        requestAnimationFrame(countFrames);
+                                    } else {
+                                        refreshRate = Math.round(frames);
+                                        resolve(refreshRate);
+                                    }
+                                }
+
+                                requestAnimationFrame(countFrames);
+                            });
+                        }
+
+                        // Оптимизированная прокрутка с учетом частоты экрана
+                        let scrollAccumulator = 0;
+                        let lastScrollTime = 0;
+                        let isThrottling = false;
+
+                        function optimizedScroll(deltaY) {
+                            const messagesContainer = document.getElementById('messages');
+                            const now = performance.now();
+                            const timeDelta = now - lastScrollTime;
+                            lastScrollTime = now;
+
+                            // Адаптируем чувствительность под частоту экрана
+                            const scrollMultiplier = refreshRate >= 120 ? 0.7 : refreshRate >= 90 ? 0.8 : 1.0;
+                            const adjustedDelta = deltaY * scrollMultiplier;
+
+                            if (!isThrottling) {
+                                isThrottling = true;
+
+                                // Используем requestAnimationFrame для плавности
+                                requestAnimationFrame(() => {
+                                    if (messagesContainer) {
+                                        messagesContainer.scrollTop += adjustedDelta;
+                                    }
+                                    isThrottling = false;
+                                });
+                            } else {
+                                // Накапливаем быстрые события
+                                scrollAccumulator += adjustedDelta;
+
+                                setTimeout(() => {
+                                    if (scrollAccumulator !== 0 && messagesContainer) {
+                                        messagesContainer.scrollTop += scrollAccumulator;
+                                        scrollAccumulator = 0;
+                                    }
+                                }, 16); // ~60 FPS
+                            }
+                        }
+
+                        // Загрузка чатов из localStorage
+                        function loadChats() {
+                            const savedChats = localStorage.getItem('chats');
+                            if (savedChats) {
+                                chats = JSON.parse(savedChats);
+                            }
+                            renderChatsList();
+                        }
+
+                        // Сохранение чатов в localStorage
+                        function saveChats() {
+                            localStorage.setItem('chats', JSON.stringify(chats));
+                        }
+
+                        // Создание нового чата
+                        // Создание нового чата
+                        function createNewChat() {
+                            // Добавляем анимацию кнопке
+                            const newChatBtn = document.querySelector('.new-chat-btn');
+                            newChatBtn.classList.add('creating');
+
+                            setTimeout(() => {
+                                newChatBtn.classList.remove('creating');
+                            }, 300);
+
+                            const chatId = Date.now().toString();
+                            const newChat = {
+                                id: chatId,
+                                title: 'Новый чат',
+                                messages: [],
+                                createdAt: new Date().toISOString()
+                            };
+
+                            chats.unshift(newChat);
+                            saveChats();
+
+                            // Сначала переключаемся на чат
+                            switchToChat(chatId);
+
+                            // Затем рендерим список с анимацией
+                            renderChatsListWithAnimation(chatId);
+
+                            // Закрываем сайдбар на мобильных
+                            if (window.innerWidth <= 768) {
+                                setTimeout(() => {
+                                    closeSidebar();
+                                }, 400); // Ждём окончания анимации
+                            }
+                        }
+
+                        // Переключение на чат
+                        // Переключение на чат
+                        function switchToChat(chatId) {
+                            currentChatId = chatId;
+                            const chat = chats.find(c => c.id === chatId);
+
+                            if (chat) {
+                                // Очищаем текущие сообщения
+                                const messagesContainer = document.getElementById('messages');
+                                messagesContainer.innerHTML = '';
+
+                                // Загружаем сообщения чата
+                                if (chat.messages.length === 0) {
+                                    // Показываем приветствие для нового чата с анимацией
+                                    const welcomeDiv = document.createElement('div');
+                                    welcomeDiv.className = 'welcome-message';
+                                    welcomeDiv.id = 'welcomeMessage';
+                                    welcomeDiv.style.opacity = '0';
+                                    welcomeDiv.innerHTML = `
+                <div class="welcome-title">Репа AI</div>
+                <div class="welcome-subtitle">Что бы вы хотели спросить или обсудить?</div>
+            `;
+                                    messagesContainer.appendChild(welcomeDiv);
+
+                                    // Анимация появления приветствия
+                                    setTimeout(() => {
+                                        welcomeDiv.style.transition = 'opacity 0.5s ease-out';
+                                        welcomeDiv.style.opacity = '1';
+                                    }, 100);
+                                } else {
+                                    console.log('Загружаем сообщения:', chat.messages); // для отладки
+                                    chat.messages.forEach((msg, index) => {
+                                        console.log('Загружаем сообщение:', msg); // для отладки
+
+                                        const messageDiv = document.createElement('div');
+                                        messageDiv.className = `message ${msg.sender}`;
+                                        messageDiv.style.opacity = '1';
+                                        messageDiv.style.transform = 'translateY(0)';
+
+                                        const content = document.createElement('div');
+                                        content.className = `message-content ${msg.sender}`;
+                                        content.style.padding = '6px 16px';
+                                        content.textContent = msg.text || 'Пустое сообщение';
+                                        messageDiv.appendChild(content);
+                                        messagesContainer.appendChild(messageDiv);
+                                    });
+
+                                    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                                }
+                            }
+
+                            renderChatsList();
+                        }
+
+                        // Удаление чата
+                        function deleteChat(chatId, event) {
+                            console.log('Клик по удалению чата:', chatId); // для отладки
+                            event.stopPropagation();
+                            event.preventDefault();
+
+                            // Очищаем предыдущие обработчики
+                            const confirmBtn = document.getElementById('confirmDeleteBtn');
+                            confirmBtn.onclick = null;
+
+                            // Показываем модальное окно подтверждения
+                            showConfirmModal(chatId);
+                        }
+
+                        // Отрисовка списка чатов
+                        function renderChatsList() {
+                            const chatsList = document.getElementById('chatsList');
+                            chatsList.innerHTML = '';
+
+                            chats.forEach(chat => {
+                                const chatItem = document.createElement('button');
+                                chatItem.className = `chat-item ${chat.id === currentChatId ? 'active' : ''}`;
+                                chatItem.onclick = () => switchToChat(chat.id);
+
+                                const date = new Date(chat.createdAt).toLocaleDateString('ru-RU', {
+                                    day: '2-digit',
+                                    month: '2-digit'
+                                });
+
+                                const titleSpan = document.createElement('span');
+                                titleSpan.className = 'chat-title';
+                                titleSpan.textContent = chat.title;
+
+                                const editBtn = document.createElement('button');
+                                editBtn.className = 'edit-chat';
+                                editBtn.innerHTML = '✎';
+                                editBtn.title = 'Переименовать';
+                                editBtn.onclick = function (event) {
+                                    event.stopPropagation();
+                                    startEditChat(chat.id, event);
+                                };
+
+                                const deleteBtn = document.createElement('button');
+                                deleteBtn.className = 'delete-chat';
+                                deleteBtn.innerHTML = '×';
+                                deleteBtn.title = 'Удалить';
+                                deleteBtn.onclick = function (event) {
+                                    event.stopPropagation();
+                                    deleteChat(chat.id, event);
+                                };
+
+                                chatItem.appendChild(titleSpan);
+                                chatItem.appendChild(editBtn);
+                                chatItem.appendChild(deleteBtn);
+
+                                chatsList.appendChild(chatItem);
+                            });
+                        }
+
+                        // Отрисовка списка чатов с анимацией для нового чата
+                        function renderChatsListWithAnimation(newChatId) {
+                            const chatsList = document.getElementById('chatsList');
+                            chatsList.innerHTML = '';
+
+                            chats.forEach((chat, index) => {
+                                const chatItem = document.createElement('button');
+                                chatItem.className = `chat-item ${chat.id === currentChatId ? 'active' : ''}`;
+                                chatItem.onclick = () => switchToChat(chat.id);
+
+                                const date = new Date(chat.createdAt).toLocaleDateString('ru-RU', {
+                                    day: '2-digit',
+                                    month: '2-digit'
+                                });
+
+                                const titleSpan = document.createElement('span');
+                                titleSpan.className = 'chat-title';
+                                titleSpan.textContent = chat.title;
+
+                                const editBtn = document.createElement('button');
+                                editBtn.className = 'edit-chat';
+                                editBtn.innerHTML = '✎';
+                                editBtn.title = 'Переименовать';
+                                editBtn.onclick = function (event) {
+                                    event.stopPropagation();
+                                    startEditChat(chat.id, event);
+                                };
+
+                                const deleteBtn = document.createElement('button');
+                                deleteBtn.className = 'delete-chat';
+                                deleteBtn.innerHTML = '×';
+                                deleteBtn.title = 'Удалить';
+                                deleteBtn.onclick = function (event) {
+                                    event.stopPropagation();
+                                    deleteChat(chat.id, event);
+                                };
+
+                                chatItem.appendChild(titleSpan);
+                                chatItem.appendChild(editBtn);
+                                chatItem.appendChild(deleteBtn);
+
+                                // Если это новый чат, добавляем анимацию
+                                if (chat.id === newChatId) {
+                                    chatItem.classList.add('creating');
+                                    // Убираем класс анимации через 400ms
+                                    setTimeout(() => {
+                                        chatItem.classList.remove('creating');
+                                    }, 400);
+                                }
+
+                                chatsList.appendChild(chatItem);
+                            });
+                        }
+
+                        function startEditChat(chatId, event) {
+                            event.stopPropagation();
+
+                            const chat = chats.find(c => c.id === chatId);
+                            if (!chat) return;
+
+                            const chatItem = event.target.closest('.chat-item');
+                            const titleSpan = chatItem.querySelector('.chat-title');
+                            const currentTitle = chat.title;
+
+                            // Добавляем класс редактирования
+                            chatItem.classList.add('editing');
+
+                            // Скрываем кнопки редактирования и удаления
+                            const editBtn = chatItem.querySelector('.edit-chat');
+                            const deleteBtn = chatItem.querySelector('.delete-chat');
+                            editBtn.style.display = 'none';
+                            deleteBtn.style.display = 'none';
+
+                            // Создаем поле ввода
+                            const input = document.createElement('input');
+                            input.type = 'text';
+                            input.className = 'edit-input';
+                            input.value = currentTitle;
+                            input.maxLength = 50;
+
+                            // Копируем все стили от titleSpan к input
+                            const computedStyle = window.getComputedStyle(titleSpan);
+                            input.style.fontSize = computedStyle.fontSize;
+                            input.style.fontFamily = computedStyle.fontFamily;
+                            input.style.fontWeight = computedStyle.fontWeight;
+                            input.style.color = computedStyle.color;
+                            input.style.margin = '0';
+                            input.style.padding = '0';
+                            input.style.border = 'none';
+                            input.style.background = 'transparent';
+                            input.style.outline = 'none';
+
+                            // Создаем кнопки действий
+                            const actionsDiv = document.createElement('div');
+                            actionsDiv.className = 'edit-actions';
+
+                            const saveBtn = document.createElement('button');
+                            saveBtn.className = 'save-btn';
+                            saveBtn.innerHTML = '✓';
+                            saveBtn.title = 'Сохранить';
+                            saveBtn.onclick = (e) => saveEditChat(chatId, input.value, e);
+
+                            const cancelBtn = document.createElement('button');
+                            cancelBtn.className = 'cancel-btn';
+                            cancelBtn.innerHTML = '✕';
+                            cancelBtn.title = 'Отменить';
+                            cancelBtn.onclick = (e) => cancelEditChat(chatId, e);
+
+                            actionsDiv.appendChild(saveBtn);
+                            actionsDiv.appendChild(cancelBtn);
+
+                            // Просто заменяем titleSpan на input, не трогая структуру
+                            titleSpan.style.display = 'none';
+                            titleSpan.parentNode.insertBefore(input, titleSpan);
+
+                            // Добавляем кнопки после input
+                            input.parentNode.insertBefore(actionsDiv, input.nextSibling);
+
+                            // Убираем обработчик клика и фокусируемся на input
+                            chatItem.onclick = null;
+                            input.focus();
+                            input.select();
+
+                            // Обработка Enter и Escape
+                            input.onkeydown = (e) => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    saveEditChat(chatId, input.value, e);
+                                } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelEditChat(chatId, e);
+                                }
+                            };
+                        }
+
+
+                        // Сохранение изменений
+                        function saveEditChat(chatId, newTitle, event) {
+                            event.stopPropagation();
+
+                            const trimmedTitle = newTitle.trim();
+                            if (!trimmedTitle) {
+                                alert('Название чата не может быть пустым');
+                                return;
+                            }
+
+                            // Обновляем название чата
+                            const chat = chats.find(c => c.id === chatId);
+                            if (chat) {
+                                chat.title = trimmedTitle.length > 30 ? trimmedTitle.substring(0, 30) + '...' : trimmedTitle;
+                                saveChats();
+
+                                // Анимация сохранения
+                                const chatItem = event.target.closest('.chat-item');
+                                chatItem.style.animation = 'editHighlight 0.5s ease-out';
+
+                                setTimeout(() => {
+                                    renderChatsList();
+                                }, 200);
+                            }
+                        }
+
+                        // Отмена редактирования
+                        function cancelEditChat(chatId, event) {
+                            event.stopPropagation();
+
+                            // Просто перерисовываем список
+                            renderChatsList();
+                        }
+
+                        // Обновление названия чата
+                        function updateChatTitle(chatId, title) {
+                            const chat = chats.find(c => c.id === chatId);
+                            if (chat) {
+                                chat.title = title.length > 30 ? title.substring(0, 30) + '...' : title;
+                                saveChats();
+                                renderChatsList();
+                            }
+                        }
+
+                        // Сохранение сообщения в чат
+                        function saveMessageToChat(text, sender) {
+                            if (currentChatId) {
+                                const chat = chats.find(c => c.id === currentChatId);
+                                if (chat) {
+                                    chat.messages.push({
+                                        text: text,
+                                        sender: sender,
+                                        timestamp: new Date().toISOString()
+                                    });
+
+                                    // Обновляем название чата по первому сообщению пользователя
+                                    if (sender === 'user' && chat.title === 'Новый чат') {
+                                        updateChatTitle(currentChatId, text);
+                                    }
+
+                                    saveChats();
+                                    console.log('Сохранено сообщение:', { text, sender }); // для отладки
+                                }
+                            }
+                        }
+
+                        // Управление сайдбаром на мобильных
+                        function toggleSidebar() {
+                            const sidebar = document.getElementById('sidebar');
+                            const overlay = document.getElementById('overlay');
+
+                            sidebar.classList.toggle('open');
+                            overlay.classList.toggle('show');
+                        }
+
+                        function closeSidebar() {
+                            const sidebar = document.getElementById('sidebar');
+                            const overlay = document.getElementById('overlay');
+
+                            sidebar.classList.remove('open');
+                            overlay.classList.remove('show');
+                        }
+
+                        // Управление темами
+                        function initTheme() {
+                            const savedTheme = localStorage.getItem('theme') || 'auto';
+                            setTheme(savedTheme);
+                        }
+
+                        // Управление звуком печатания
+                        function initSound() {
+                            const savedSoundSetting = localStorage.getItem('typingSoundEnabled');
+                            if (savedSoundSetting !== null) {
+                                typingSoundEnabled = savedSoundSetting === 'true';
+                            }
+                            updateSoundToggle();
+                            initVolumeSettings();
+
+                            // Инициализируем аудио контекст при первом взаимодействии
+                            if (typingSoundEnabled) {
+                                initAudioOnFirstInteraction();
+                            }
+                        }
+
+                        function toggleTypingSound() {
+                            if (!audioContext) {
+                                initAudio(); // Инициализируем аудио контекст при первом клике
+                            }
+                            typingSoundEnabled = !typingSoundEnabled;
+                            localStorage.setItem('typingSoundEnabled', typingSoundEnabled);
+                            updateSoundToggle();
+                        }
+
+                        function updateSoundToggle() {
+                            const toggle = document.getElementById('soundToggle');
+                            if (typingSoundEnabled) {
+                                toggle.classList.add('active');
+                            } else {
+                                toggle.classList.remove('active');
+                            }
+                        }
+
+                        // Управление громкостью звука
+                        let volumeLevel = 0.5; // Громкость от 0 до 1
+
+                        function initVolumeSettings() {
+                            const savedVolume = localStorage.getItem('typingSoundVolume');
+                            if (savedVolume !== null) {
+                                volumeLevel = parseFloat(savedVolume);
+                                document.getElementById('volumeSlider').value = volumeLevel * 100;
+                            }
+                        }
+
+                        // Инициализация аудио при первом взаимодействии пользователя
+                        function initAudioOnFirstInteraction() {
+                            function initAudioHandler() {
+                                if (!audioContext && typingSoundEnabled) {
+                                    initAudio();
+                                }
+                                // Удаляем обработчики после первого срабатывания
+                                document.removeEventListener('click', initAudioHandler);
+                                document.removeEventListener('keydown', initAudioHandler);
+                                document.removeEventListener('touchstart', initAudioHandler);
+                            }
+
+                            // Добавляем обработчики на первое взаимодействие
+                            document.addEventListener('click', initAudioHandler);
+                            document.addEventListener('keydown', initAudioHandler);
+                            document.addEventListener('touchstart', initAudioHandler);
+                        }
+
+                        function changeVolume(value) {
+                            volumeLevel = value / 100;
+                            localStorage.setItem('typingSoundVolume', volumeLevel);
+
+                            // Обновляем значение для панельки
+                            document.getElementById('volumeSlider').setAttribute('value', value);
+                        }
+
+                        function setTheme(theme) {
+                            localStorage.setItem('theme', theme);
+
+                            // Обработка повторного нажатия на кнопку Авто
+                            const autoBtn = document.getElementById('autoBtn');
+                            autoBtn.onclick = function () {
+                                const currentTheme = localStorage.getItem('theme') || 'auto';
+                                if (currentTheme === 'auto') {
+                                    // Если уже авто, сохраняем текущую отображаемую тему
+                                    const currentBodyClass = document.body.className;
+                                    setTheme(currentBodyClass); // 'light' или 'dark'
+                                } else {
+                                    setTheme('auto');
+                                }
+                            };
+
+                            // Обновляем активную кнопку и ползунок
+                            updateThemeToggle();
+
+                            if (theme === 'auto') {
+                                // Определяем системную тему
+                                const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                                document.body.className = prefersDark ? 'dark' : 'light';
+                            } else {
+                                document.body.className = theme;
+                            }
+                        }
+
+                        // Слушаем изменения системной темы
+                        window.matchMedia('(prefers-color-scheme: dark)').addListener(() => {
+                            if (localStorage.getItem('theme') === 'auto') {
+                                setTheme('auto');
+                            }
+                        });
+
+                        // Переключение между светлой и темной темой ползунком
+                        function toggleTheme() {
+                            const currentTheme = localStorage.getItem('theme') || 'auto';
+                            let newTheme;
+
+                            if (currentTheme === 'light' || (currentTheme === 'auto' && !window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+                                newTheme = 'dark';
+                            } else {
+                                newTheme = 'light';
+                            }
+
+                            setTheme(newTheme);
+                        }
+
+                        // Обновление ползунка при изменении темы
+                        function updateThemeToggle() {
+                            const themeToggle = document.getElementById('themeToggle');
+                            const autoBtn = document.getElementById('autoBtn');
+                            const currentTheme = localStorage.getItem('theme') || 'auto';
+
+                            // Обновляем кнопку Авто
+                            autoBtn.classList.toggle('active', currentTheme === 'auto');
+
+                            // Обновляем ползунок
+                            if (currentTheme === 'auto') {
+                                const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                                themeToggle.classList.toggle('dark-mode', prefersDark);
+                            } else {
+                                themeToggle.classList.toggle('dark-mode', currentTheme === 'dark');
+                            }
+                        }
+
+                        // Управление модальным окном
+                        function openSettings() {
+                            const modal = document.getElementById('settingsModal');
+                            modal.style.display = 'block';
+                            setTimeout(() => {
+                                modal.classList.add('show');
+                            }, 10);
+                        }
+
+                        function closeSettings() {
+                            const modal = document.getElementById('settingsModal');
+                            modal.classList.remove('show');
+                            setTimeout(() => {
+                                modal.style.display = 'none';
+                            }, 300);
+                        }
+
+                        // Показать модальное окно подтверждения
+                        function showConfirmModal(chatId) {
+                            console.log('Показываем модальное окно для чата:', chatId); // для отладки
+                            const modal = document.getElementById('confirmModal');
+                            const confirmBtn = document.getElementById('confirmDeleteBtn');
+
+                            // Очищаем старые обработчики
+                            const newConfirmBtn = confirmBtn.cloneNode(true);
+                            confirmBtn.parentNode.replaceChild(newConfirmBtn, confirmBtn);
+
+                            // Устанавливаем новый обработчик
+                            newConfirmBtn.onclick = function () {
+                                console.log('Подтверждение удаления чата:', chatId); // для отладки
+                                confirmDeleteChat(chatId);
+                            };
+
+                            // Показываем модальное окно
+                            modal.style.display = 'block';
+                            setTimeout(() => {
+                                modal.classList.add('show');
+                            }, 10);
+                        }
+
+                        // Закрыть модальное окно подтверждения
+                        function closeConfirmModal() {
+                            const modal = document.getElementById('confirmModal');
+                            modal.classList.remove('show');
+                            setTimeout(() => {
+                                modal.style.display = 'none';
+                                // Очищаем обработчик при закрытии
+                                const confirmBtn = document.getElementById('confirmDeleteBtn');
+                                confirmBtn.onclick = null;
+                            }, 300);
+                        }
+
+                        // Подтвердить удаление чата
+                        function confirmDeleteChat(chatId) {
+                            // Закрываем модальное окно
+                            closeConfirmModal();
+
+                            // Находим элемент чата по ID
+                            const chatElements = document.querySelectorAll('.chat-item');
+                            let chatElement = null;
+
+                            chatElements.forEach(element => {
+                                if (element.onclick && element.onclick.toString().includes(chatId)) {
+                                    chatElement = element;
+                                }
+                            });
+
+                            // Добавляем класс анимации если элемент найден
+                            if (chatElement) {
+                                chatElement.classList.add('deleting');
+                            }
+
+                            // Ждем окончания анимации, затем удаляем
+                            setTimeout(() => {
+                                chats = chats.filter(c => c.id !== chatId);
+                                saveChats();
+
+                                if (currentChatId === chatId) {
+                                    if (chats.length > 0) {
+                                        switchToChat(chats[0].id);
+                                    } else {
+                                        createNewChat();
+                                    }
+                                }
+
+                                renderChatsList();
+                            }, 300); // Время анимации
+                        }
+
+                        // Автоизменение размера текстового поля
+                        function autoResize(textarea) {
+                            textarea.style.height = 'auto';
+                            const newHeight = Math.min(textarea.scrollHeight, 300);
+                            textarea.style.height = newHeight + 'px';
+
+                            // Добавляем скроллбар только если достигли максимальной высоты
+                            if (textarea.scrollHeight > 300) {
+                                textarea.classList.add('scrollable');
+                            } else {
+                                textarea.classList.remove('scrollable');
+                            }
+                        }
+
+                        // Обработка нажатий клавиш
+                        function handleKeyDown(event) {
+                            if (event.key === 'Enter' && !event.shiftKey) {
+                                event.preventDefault();
+                                sendMessage();
+                            }
+                        }
+
+                        // Отправка сообщения
+                        async function sendMessage() {
+                            const input = document.getElementById('messageInput');
+                            const sendBtn = document.getElementById('sendBtn');
+                            const message = input.value.trim();
+
+                            if (!message) return;
+
+                            // Скрываем приветственное сообщение при первой отправке
+                            const welcomeMessage = document.querySelector('.welcome-message');
+                            if (welcomeMessage) {
+                                welcomeMessage.style.transition = 'opacity 0.5s ease-out';
+                                welcomeMessage.style.opacity = '0';
+                                setTimeout(() => {
+                                    if (welcomeMessage.parentNode) {
+                                        welcomeMessage.remove();
+                                    }
+                                }, 500);
+                            }
+
+                            // Отключаем интерфейс ввода
+                            input.disabled = true;
+                            sendBtn.disabled = true;
+
+                            // Добавляем сообщение пользователя
+                            addMessage(message, 'user', true);
+
+                            // Сбрасываем флаг прокрутки и принудительно прокручиваем вниз
+                            userIsScrolling = false;
+                            setTimeout(() => {
+                                const messagesEl = document.getElementById('messages');
+                                messagesEl.scrollTop = messagesEl.scrollHeight;
+                            }, 50);
+
+                            // Очищаем поле ввода
+                            input.value = '';
+                            input.style.height = 'auto';
+
+                            // Показываем индикатор печати
+                            const typingId = showTypingIndicator();
+
+                            // Ждем 2 секунды (имитация "думания")
+                            await new Promise(resolve => setTimeout(resolve, 2000));
+
+                            // Убираем индикатор печати
+                            removeTypingIndicator(typingId);
+
+                            // Генерируем и печатаем ответ
+                            const response = generateResponse(message);
+                            await typeMessage(response, 'bot');
+
+                            // Включаем интерфейс ввода обратно
+                            input.disabled = false;
+                            sendBtn.disabled = false;
+                            input.focus();
+                        }
+
+                        // Добавление сообщения в чат
+                        function addMessage(text, sender, saveToHistory = false) {
+                            const messages = document.getElementById('messages');
+                            const messageDiv = document.createElement('div');
+                            messageDiv.className = `message ${sender}`;
+
+
+                            const content = document.createElement('div');
+                            content.className = `message-content ${sender}`;
+                            content.textContent = text;
+
+                            messageDiv.appendChild(content);
+                            messages.appendChild(messageDiv);
+
+                            // Сохраняем в историю чата только если нужно
+                            if (saveToHistory) {
+                                saveMessageToChat(text, sender);
+                            }
+
+                            // Принудительная прокрутка с небольшой задержкой
+                            setTimeout(() => {
+                                messages.scrollTop = messages.scrollHeight;
+                            }, 10);
+
+                            return content;
+                        }
+
+                        // Показ индикатора печатания
+                        function showTypingIndicator() {
+                            const messages = document.getElementById('messages');
+                            const messageDiv = document.createElement('div');
+                            const id = 'typing-' + Date.now();
+                            messageDiv.id = id;
+                            messageDiv.className = 'message';
+
+                            const typingDiv = document.createElement('div');
+                            typingDiv.className = 'typing-indicator';
+                            typingDiv.innerHTML = '<div class="dot"></div><div class="dot"></div><div class="dot"></div>';
+
+                            messageDiv.appendChild(typingDiv);
+                            messages.appendChild(messageDiv);
+
+                            // Принудительная прокрутка с небольшой задержкой
+                            setTimeout(() => {
+                                messages.scrollTop = messages.scrollHeight;
+                            }, 10);
+
+                            return id;
+                        }
+
+                        // Удаление индикатора печати
+                        function removeTypingIndicator(id) {
+                            const element = document.getElementById(id);
+                            if (element) {
+                                element.remove();
+                            }
+                        }
+
+                        // Печать сообщения по буквам
+                        async function typeMessage(text, sender) {
+                            const content = addMessage('', sender);
+
+                            for (let i = 0; i < text.length; i++) {
+                                content.textContent += text[i];
+                                // Прокручиваем только если пользователь не скроллит вручную
+                                const messagesEl = document.getElementById('messages');
+                                if (!userIsScrolling) {
+                                    const isAtBottom = messagesEl.scrollTop + messagesEl.clientHeight >= messagesEl.scrollHeight - 100; // Увеличили буфер
+                                    if (isAtBottom) {
+                                        messagesEl.scrollTop = messagesEl.scrollHeight;
+                                    }
+                                }
+
+                                // Ускоряем в 1.2 раза: было 30-70ms, стало 25-58ms
+                                // Воспроизводим звук печатания для каждой буквы
+                                playTypingSound();
+
+                                await new Promise(resolve => setTimeout(resolve, 25 + Math.random() * 33));
+                            }
+
+                            // Сохраняем полный текст сообщения бота в историю
+                            saveMessageToChat(text, sender);
+                        }
+
+                        // Генерация ответа (простая имитация ИИ)
+                        function generateResponse(message) {
+                            const responses = [
+                                "Интересный вопрос! Давайте разберем это подробнее.",
+                                "Я понимаю, что вы спрашиваете. Вот что я думаю по этому поводу...",
+                                "Это хорошая тема для обсуждения. Позвольте мне поделиться своими мыслями.",
+                                "Спасибо за ваш вопрос! Я постараюсь дать исчерпывающий ответ.",
+                                "Отличный вопрос! Это заставляет меня задуматься о нескольких аспектах.",
+                                "Я рад, что вы спросили об этом. Позвольте мне объяснить...",
+                                "Это довольно сложная тема, но я попробую объяснить простыми словами.",
+                                "Ваш вопрос касается важной темы. Вот мой взгляд на это..."
+                            ];
+
+                            // Специальные ответы на определенные слова
+                            const lowerMessage = message.toLowerCase();
+
+                            // Специальный ответ на вопрос "Ты кто?"
+                            if (lowerMessage.includes('ты кто') || lowerMessage.includes('кто ты') || lowerMessage.includes('что ты') || lowerMessage.includes('кто такой')) {
+                                return "Я Репа, меня создал Никита, кстати после просмотра не забудьте на него подписаться, он много делает для развития:) Попался! С тебя 2 киллометра бега 😈 !";
+                            }
+
+                            if (lowerMessage.includes('привет') || lowerMessage.includes('здравствуй')) {
+                                return "Привет! Рад вас видеть! Как дела? Чем могу помочь?";
+                            }
+
+                            if (lowerMessage.includes('как дела') || lowerMessage.includes('как поживаешь')) {
+                                return "У меня все отлично, спасибо что спросили! А как у вас дела?";
+                            }
+
+                            if (lowerMessage.includes('спасибо') || lowerMessage.includes('благодар')) {
+                                return "Пожалуйста! Всегда рад помочь. Есть еще вопросы?";
+                            }
+
+                            if (lowerMessage.includes('пока') || lowerMessage.includes('до свидания')) {
+                                return "До свидания! Было приятно с вами пообщаться. Увидимся позже!";
+                            }
+
+                            // Случайный ответ из списка
+                            return responses[Math.floor(Math.random() * responses.length)];
+                        }
+
+                        // Закрытие модального окна по клику вне его
+                        window.onclick = function (event) {
+                            const settingsModal = document.getElementById('settingsModal');
+                            const confirmModal = document.getElementById('confirmModal');
+
+                            if (event.target === settingsModal) {
+                                closeSettings();
+                            }
+
+                            if (event.target === confirmModal) {
+                                closeConfirmModal();
+                            }
+                        }
+
+                        // Управление кастомным скроллбаром
+                        function initCustomScrollbar() {
+                            const messagesContainer = document.getElementById('messages');
+                            const customScrollbar = document.getElementById('customScrollbar');
+                            const scrollbarThumb = document.getElementById('scrollbarThumb');
+
+                            // Отслеживаем скролл пользователем
+                            messagesContainer.addEventListener('scroll', function () {
+                                userIsScrolling = true;
+                                clearTimeout(scrollTimeout);
+                                scrollTimeout = setTimeout(() => {
+                                    userIsScrolling = false;
+                                }, 1500);
+                                updateScrollbar(); // Вызываем обновление скроллбара
+                            });
+
+                            let isDragging = false;
+                            let startY = 0;
+                            let startScrollTop = 0;
+
+                            function updateScrollbar() {
+                                const containerHeight = messagesContainer.clientHeight;
+                                const contentHeight = messagesContainer.scrollHeight;
+                                const scrollTop = messagesContainer.scrollTop;
+
+                                if (contentHeight <= containerHeight) {
+                                    customScrollbar.classList.add('hidden');
+                                    return;
+                                } else {
+                                    customScrollbar.classList.remove('hidden');
+                                }
+
+                                // Используем всю высоту экрана для скроллбара
+                                const fullHeight = window.innerHeight;
+                                const scrollRatio = scrollTop / (contentHeight - containerHeight);
+
+                                const thumbHeight = Math.max(20, (containerHeight / contentHeight) * fullHeight);
+                                const thumbTop = scrollRatio * (fullHeight - thumbHeight);
+
+                                scrollbarThumb.style.height = thumbHeight + 'px';
+                                scrollbarThumb.style.top = thumbTop + 'px';
+                            }
+
+                            function onMouseDown(e) {
+                                isDragging = true;
+                                startY = e.clientY;
+                                startScrollTop = messagesContainer.scrollTop;
+                                document.addEventListener('mousemove', onMouseMove);
+                                document.addEventListener('mouseup', onMouseUp);
+                                e.preventDefault();
+                            }
+
+                            function onMouseMove(e) {
+                                if (!isDragging) return;
+
+                                const deltaY = e.clientY - startY;
+                                const containerHeight = messagesContainer.clientHeight;
+                                const contentHeight = messagesContainer.scrollHeight;
+                                const fullHeight = window.innerHeight;
+                                const thumbHeight = Math.max(20, (containerHeight / contentHeight) * fullHeight);
+
+                                const scrollRatio = deltaY / (fullHeight - thumbHeight);
+                                const scrollDelta = scrollRatio * (contentHeight - containerHeight);
+
+                                messagesContainer.scrollTop = startScrollTop + scrollDelta;
+                            }
+
+                            function onMouseUp() {
+                                isDragging = false;
+                                document.removeEventListener('mousemove', onMouseMove);
+                                document.removeEventListener('mouseup', onMouseUp);
+                            }
+
+                            // Обработчики событий
+                            messagesContainer.addEventListener('scroll', updateScrollbar);
+
+                            // Применяем оптимизированную прокрутку и к самому чату
+                            messagesContainer.addEventListener('wheel', function (e) {
+                                // Если зажат Ctrl/Cmd, не блокируем - это масштабирование
+                                if (e.ctrlKey || e.metaKey) {
+                                    return; // Позволяем браузеру обработать масштабирование
+                                }
+
+                                e.preventDefault();
+                                optimizedScroll(e.deltaY);
+                            }, { passive: false });
+
+                            window.addEventListener('resize', updateScrollbar);
+                            scrollbarThumb.addEventListener('mousedown', onMouseDown);
+
+                            // Клик по пустой области скроллбара для быстрого перехода
+                            customScrollbar.addEventListener('click', onScrollbarClick);
+
+                            function onScrollbarClick(e) {
+                                if (e.target === scrollbarThumb) return; // Игнорируем клики по самому ползунку
+
+                                const containerHeight = messagesContainer.clientHeight;
+                                const contentHeight = messagesContainer.scrollHeight;
+
+                                if (contentHeight <= containerHeight) return;
+
+                                const clickY = e.clientY;
+                                const fullHeight = window.innerHeight;
+                                const thumbHeight = Math.max(20, (containerHeight / contentHeight) * fullHeight);
+
+                                const scrollRatio = clickY / (fullHeight - thumbHeight);
+                                const targetScroll = scrollRatio * (contentHeight - containerHeight);
+
+                                // Плавная прокрутка к целевой позиции
+                                messagesContainer.scrollTo({
+                                    top: Math.max(0, Math.min(targetScroll, contentHeight - containerHeight)),
+                                    behavior: 'smooth'
+                                });
+                            }
+
+                            // Добавляем обработчики для прокрутки в пустых областях
+                            document.addEventListener('wheel', onWheelScroll, { passive: false });
+
+                            // Переменные для плавной прокрутки
+                            let scrollQueue = [];
+                            let isScrolling = false;
+
+                            function onWheelScroll(e) {
+                                // Если зажат Ctrl/Cmd, не блокируем - это масштабирование
+                                if (e.ctrlKey || e.metaKey) {
+                                    return; // Позволяем браузеру обработать масштабирование
+                                }
+
+                                // Проверяем, находится ли курсор в области чата
+                                const chatContainer = document.querySelector('.chat-container');
+                                const sidebar = document.getElementById('sidebar');
+
+                                // Если курсор не в области чата и не в сайдбаре
+                                if (!chatContainer.contains(e.target) && !sidebar.contains(e.target)) {
+                                    // Проверяем, что нет открытых модальных окон
+                                    const modals = document.querySelectorAll('.modal.show, .confirm-modal.show');
+                                    if (modals.length === 0) {
+                                        e.preventDefault();
+
+                                        // Используем оптимизированную прокрутку
+                                        optimizedScroll(e.deltaY);
+                                    }
+                                }
+                            }
+
+                            // Инициализация
+                            updateScrollbar();
+                        }
+
+                        // Инициализация при загрузке
+                        document.addEventListener('DOMContentLoaded', function () {
+                            initTheme();
+                            initSound();
+                            loadChats();
+
+                            // Создаем первый чат если их нет
+                            if (chats.length === 0) {
+                                createNewChat();
+                            } else {
+                                switchToChat(chats[0].id);
+                            }
+
+                            document.getElementById('messageInput').focus();
+                            initCustomScrollbar();
+
+                            // Определяем частоту обновления экрана
+                            detectRefreshRate().then((rate) => {
+                                console.log(`Частота экрана: ${rate} Гц`);
+                            });
+
+                        });
+
+                        // Очистка обработчиков при загрузке страницы
+                        document.addEventListener('DOMContentLoaded', function () {
+                            // Ваш существующий код...
+
+                            // Добавляем очистку модального окна
+                            const confirmBtn = document.getElementById('confirmDeleteBtn');
+                            if (confirmBtn) {
+                                confirmBtn.onclick = null;
+                            }
+                        });
+
+                    </script>
+
+                    <!-- Кастомный скроллбар -->
+                    <div class="custom-scrollbar" id="customScrollbar">
+                        <div class="custom-scrollbar-track">
+                            <div class="custom-scrollbar-thumb" id="scrollbarThumb"></div>
+                        </div>
+                    </div>
+
+</body>
+
+</html>
